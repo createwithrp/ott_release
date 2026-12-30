@@ -1,0 +1,87 @@
+name: FilmiDrop
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Choose what to run"
+        required: true
+        type: choice
+        options:
+          - check
+          - preview
+          - publish
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  filmidrop:
+    runs-on: ubuntu-latest
+    env:
+      TMDB_TOKEN: ${{ secrets.TMDB_TOKEN }}
+      OMDB_KEY: ${{ secrets.OMDB_KEY }}
+      IG_TOKEN: ${{ secrets.IG_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      IMAGE_BASE_URL: https://raw.githubusercontent.com/createwithrp/ott_release/main/output/slides
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pillow
+
+      - name: Check Instagram token
+        if: inputs.action == 'check' || inputs.action == 'preview' || inputs.action == 'publish'
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+        run: |
+          if [ -z "$IG_TOKEN" ]; then
+            echo "::error::IG_TOKEN secret is missing"
+            exit 1
+          fi
+          if [[ "$IG_TOKEN" == IG* ]]; then
+            curl --fail --show-error --max-time 20 \
+              -H "Authorization: Bearer $IG_TOKEN" \
+              "https://graph.instagram.com/v25.0/me?fields=user_id,username"
+          else
+            curl --fail --show-error --max-time 20 \
+              -H "Authorization: Bearer $IG_TOKEN" \
+              "https://graph.facebook.com/v25.0/me?fields=id,name"
+          fi
+
+      - name: Generate and preview slides
+        if: inputs.action == 'preview' || inputs.action == 'publish'
+        run: |
+          test -n "$TMDB_TOKEN" || { echo "::error::TMDB_TOKEN secret is missing"; exit 1; }
+          python ott_radar.py run
+          python poster.py
+
+      - name: Upload preview artifacts
+        if: inputs.action == 'preview' || inputs.action == 'publish'
+        uses: actions/upload-artifact@v4
+        with:
+          name: filmidrop-preview
+          path: |
+            output/slides/*.jpg
+            output/caption.txt
+            output/releases.json
+            output/releases.csv
+
+      - name: Publish to Instagram
+        if: inputs.action == 'publish'
+        run: |
+          test -n "$IG_USER_ID" || { echo "::error::IG_USER_ID secret is missing"; exit 1; }
+          if [ -z "$IG_TOKEN" ]; then
+            echo "::error::IG_TOKEN secret is missing"
+            exit 1
+          fi
+          printf 'yes\n' | python post_instagram.py
