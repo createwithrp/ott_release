@@ -14,7 +14,7 @@ on:
         default: check
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   filmidrop:
@@ -48,13 +48,17 @@ jobs:
             exit 1
           fi
           if [[ "$IG_TOKEN" == IG* ]]; then
-            curl --fail --show-error --max-time 20 \
+            response=$(curl --fail --show-error --silent --max-time 20 \
               -H "Authorization: Bearer $IG_TOKEN" \
-              "https://graph.instagram.com/v25.0/me?fields=user_id,username"
+              "https://graph.instagram.com/v25.0/me?fields=user_id,username")
+            printf '%s\n' "$response"
+            printf '%s' "$response" | python -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("user_id") and d.get("username") else "Instagram response did not include user_id and username; verify IG_TOKEN.")'
           else
-            curl --fail --show-error --max-time 20 \
+            response=$(curl --fail --show-error --silent --max-time 20 \
               -H "Authorization: Bearer $IG_TOKEN" \
-              "https://graph.facebook.com/v25.0/me?fields=id,name"
+              "https://graph.facebook.com/v25.0/me?fields=id,name")
+            printf '%s\n' "$response"
+            printf '%s' "$response" | python -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("id") and d.get("name") else "Facebook response did not include id and name; verify IG_TOKEN.")'
           fi
 
       - name: Generate and preview slides
@@ -74,6 +78,26 @@ jobs:
             output/caption.txt
             output/releases.json
             output/releases.csv
+
+      - name: Publish slides for Instagram
+        if: inputs.action == 'publish'
+        id: publish_slides
+        run: |
+          if ! compgen -G "output/slides/slide_*.jpg" > /dev/null; then
+            echo "::error::No slides were generated"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output/slides output/caption.txt
+          if git diff --cached --quiet; then
+            asset_sha=$(git rev-parse HEAD)
+          else
+            git commit -m "Update generated Instagram slides"
+            git push origin HEAD:main
+            asset_sha=$(git rev-parse HEAD)
+          fi
+          echo "IMAGE_BASE_URL=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${asset_sha}/output/slides" >> "$GITHUB_ENV"
 
       - name: Publish to Instagram
         if: inputs.action == 'publish'

@@ -72,4 +72,7 @@ allow commercial use.
 - A platform listed today does not prove the title arrived there this week.
   Check the platform's announcement before posting.
 - ReelDB's provider format is unverified; test it with a real key.
-- Posting to Instagram is not included.
+- The `FilmiDrop` GitHub Actions workflow supports token checks, previews, and
+  Instagram carousel publishing. Publishing commits the generated slides and
+  caption to this public repository so Instagram can fetch the images. Keep API
+  keys and tokens in GitHub Actions repository secrets only.
