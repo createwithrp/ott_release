@@ -1,6 +1,6 @@
 # OTT Radar India
 
-This week's digital movie releases in India, with ratings, for an Instagram post.
+Indian cinema and streaming releases for Instagram, with ratings where available.
 Python 3.9+. Slides need Pillow (`sudo apt install python3-pil`).
 
 ## API comparison (checked 30 Dec 2026)
@@ -47,11 +47,29 @@ allow commercial use.
     python3 poster.py          # verified titles
     python3 poster.py --draft  # preview everything
 
+Slides show four titles per image, including language and the known Indian
+streaming provider. Cinema releases are labeled **In cinemas**; an unknown OTT
+provider is labeled **OTT platform TBA** rather than guessed. The carousel keeps
+already released titles separate from releases in the next seven days.
+
 ## Output (`output/`)
 
 - `releases.csv`: every title, with the source of each value and a `review` note
 - `caption.txt`: only titles with no review note
 - `releases.json`: the same data for later automation
+
+## GitHub Actions publishing
+
+In repository **Settings → Secrets and variables → Actions**, set:
+
+- `IG_TOKEN`: a currently valid token for the selected Instagram API login.
+- `IG_USER_ID`: the Instagram professional account ID from
+  `instagram_business_account.id` (not the Facebook user or Page ID).
+
+Run **Actions → FilmiDrop → Run workflow** with `preview` first; choose `publish`
+only when the generated carousel is correct. The publish action creates a real
+Instagram post. Graph Explorer user tokens can expire, so refresh the secret
+when the token check fails.
 
 ## Fallbacks
 
@@ -61,14 +79,15 @@ allow commercial use.
 | Bad key or daily limit | That source is skipped for the run |
 | OMDb value missing | ReelDB fills it, if a key is set |
 | No rating anywhere | "Rating unavailable", never guessed |
-| No platform in TMDB | ReelDB, flagged for review |
+| No platform in TMDB | ReelDB fallback, if configured; flagged for review |
 | TMDB discovery down | Stops and writes nothing (unless `--add`) |
 
 ## Limits
 
 - Series: new series only, not new seasons. Upcoming series: Indian only.
 - Upcoming dates can change.
-- Coming Soon covers the rest of this week, cinema and OTT. Unreleased titles show no rating.
+- Upcoming releases cover tomorrow through the following seven days, cinema and OTT.
+  Unreleased titles show no rating.
 - A platform listed today does not prove the title arrived there this week.
   Check the platform's announcement before posting.
 - ReelDB's provider format is unverified; test it with a real key.
@@ -76,3 +95,6 @@ allow commercial use.
   Instagram carousel publishing. Publishing commits the generated slides and
   caption to this public repository so Instagram can fetch the images. Keep API
   keys and tokens in GitHub Actions repository secrets only.
+- For the workflow, `IG_USER_ID` must be the Instagram professional account ID
+  (`instagram_business_account.id`), not the Facebook profile ID or Page ID.
+  `IG_TOKEN` must be a valid token for the matching Instagram Graph API login.

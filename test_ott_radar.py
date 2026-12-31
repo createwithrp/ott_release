@@ -55,7 +55,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((r["imdb"], r["rt"], r["platforms"], r["review"]),
                          (7.4, 81, ["Netflix"], ""))
         self.assertNotIn(o.REELDB, fake.calls)
-        self.assertIn("Test Film (Movie) | Netflix | 30 Dec | IMDb 7.4",
+        self.assertIn("Test Film | Hindi | Netflix | 30 Dec | IMDb 7.4",
                       Path("output/caption.txt").read_text())
 
     def test_omdb_down_uses_reeldb(self):
@@ -92,10 +92,37 @@ class Tests(unittest.TestCase):
     def test_slides(self):
         import poster
         base = {"title": "A very long sample title " * 4, "type": "Series", "genres": ["Drama"],
-                "platforms": [], "release_date": "2027-01-08", "poster": None,
+                "language": "ta", "platforms": [], "release_date": "2027-01-08", "poster": None,
                 "section": "soon", "review": ""}
-        paths = poster.make_slides([base] * 5, Path("slides"))
-        self.assertEqual(len(paths), 2)
+        self.assertEqual(len(poster.make_slides([base] * 4, Path("slides"))), 1)
+        self.assertEqual(len(poster.make_slides([base] * 5, Path("slides"))), 2)
+
+    def test_next_seven_day_window_crosses_year(self):
+        windows = o.release_windows(dt.date(2026, 12, 31))
+        self.assertEqual(
+            windows,
+            [
+                (False, dt.date(2026, 12, 28), dt.date(2026, 12, 31)),
+                (True, dt.date(2027, 1, 1), dt.date(2027, 1, 7)),
+            ],
+        )
+
+    def test_language_names_include_indian_languages(self):
+        self.assertEqual(o.language_name("te"), "Telugu")
+        self.assertEqual(o.language_name("or"), "Odia")
+
+    def test_upcoming_caption_has_seven_day_window_and_language(self):
+        record = {
+            "section": "soon", "review": "", "title": "New Film", "language": "ta",
+            "where": "Cinema", "platforms": [], "release_date": "2027-01-05",
+            "imdb": None,
+        }
+        text = o.caption(
+            [record], dt.date(2026, 12, 28), dt.date(2026, 12, 31),
+            dt.date(2027, 1, 1), dt.date(2027, 1, 7),
+        )
+        self.assertIn("COMING NEXT 7 DAYS · 01 Jan–07 Jan 2027", text)
+        self.assertIn("New Film | Tamil | In cinemas | 05 Jan", text)
 
     def test_unreleased_has_no_rating(self):
         start, end = dt.date(2026, 12, 28), dt.date(2027, 1, 3)
@@ -109,6 +136,23 @@ class Tests(unittest.TestCase):
         r = o.build_record(movie, False, o.Ratings(None, None), dt.date(2027, 1, 4),
                            dt.date(2027, 2, 2), upcoming=True, today=dt.date(2026, 12, 30))
         self.assertEqual((r["where"], r["release_date"], r["review"]), ("Cinema", "2027-01-08", ""))
+
+    def test_upcoming_platform_fallback_is_flagged_for_review(self):
+        movie = {
+            **MOVIE,
+            "release_dates": {"results": [{"iso_3166_1": "IN", "release_dates":
+                             [{"type": 4, "release_date": "2027-01-05T00:00:00Z"}]}]},
+            "watch/providers": {"results": {}},
+        }
+        ratings = o.Ratings("o", "r")
+        with mock.patch.object(o, "get_json", Fake(movie=movie)):
+            record = o.build_record(
+                movie, False, ratings, dt.date(2027, 1, 1), dt.date(2027, 1, 7),
+                upcoming=True, today=dt.date(2026, 12, 31),
+            )
+        self.assertEqual(record["platforms"], ["ZEE5"])
+        self.assertEqual(record["platform_source"], "ReelDB")
+        self.assertIn("fallback", record["review"])
 
     def test_rating_note(self):
         r = self.run_it(Fake(omdb=o.QuotaError("HTTP 401"), reel=o.SourceError("x")))

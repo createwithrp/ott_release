@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OTT Radar India: this week's digital movie releases with ratings.
+"""OTT Radar India: Indian cinema and streaming releases with ratings.
 
 TMDB  -> discovery, posters, India streaming platforms (primary, required)
 OMDb  -> IMDb and Rotten Tomatoes ratings (primary for ratings)
@@ -8,7 +8,7 @@ ReelDB-> fills gaps left by OMDb or TMDB (optional fallback)
 Standard library only. Keys come from environment variables:
   TMDB_TOKEN (API Read Access Token), OMDB_KEY, REELDB_KEY (optional)
 
-  python ott_radar.py run                      # current Monday-Sunday
+  python ott_radar.py run                      # this week and the next 7 days
   python ott_radar.py run --add 12345 67890    # add TMDB movie ids TMDB missed
   python ott_radar.py compare tt0133093        # OMDb vs ReelDB side by side
 """
@@ -22,6 +22,23 @@ REELDB = "https://api.reeldb.io/v1/title"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 CACHE = Path(".cache")
 SECRET_PARAMS = {"apikey"}
+LANGUAGES = {
+    "ar": "Arabic", "as": "Assamese", "bn": "Bengali", "de": "German",
+    "en": "English", "es": "Spanish", "fa": "Persian", "fr": "French",
+    "gu": "Gujarati", "hi": "Hindi", "id": "Indonesian", "it": "Italian",
+    "ja": "Japanese", "kn": "Kannada", "ko": "Korean", "ml": "Malayalam",
+    "mr": "Marathi", "ms": "Malay", "ne": "Nepali", "nl": "Dutch",
+    "or": "Odia", "pa": "Punjabi", "pl": "Polish", "pt": "Portuguese",
+    "ru": "Russian", "sa": "Sanskrit", "sv": "Swedish", "ta": "Tamil",
+    "te": "Telugu", "th": "Thai", "tr": "Turkish", "uk": "Ukrainian",
+    "ur": "Urdu", "vi": "Vietnamese", "zh": "Chinese",
+}
+
+
+def language_name(code):
+    if not code:
+        return "Language TBA"
+    return LANGUAGES.get(code.lower(), code.upper())
 
 
 class SourceError(Exception):
@@ -147,6 +164,15 @@ def week_of(day):
     return start, start + dt.timedelta(days=6)
 
 
+def release_windows(day):
+    """Return this week's releases and the seven days following the selected day."""
+    week_start, week_end = week_of(day)
+    return [
+        (False, week_start, min(week_end, day)),
+        (True, day + dt.timedelta(days=1), day + dt.timedelta(days=7)),
+    ]
+
+
 class Tmdb:
     def __init__(self, token):
         self.headers = {"Authorization": f"Bearer {token}"}
@@ -228,7 +254,11 @@ def build_record(movie, stale, ratings, start, end, manual=False, kind="movie", 
 
     omdb = {} if not released else ratings.fetch("OMDb", imdb_id, title, year)
     reel = {}
-    if (released or (not upcoming and not platforms)) and (omdb.get("imdb") is None or omdb.get("rt") is None or not platforms):
+    needs_rating_fallback = released and (
+        omdb.get("imdb") is None or omdb.get("rt") is None
+    )
+    needs_platform_fallback = not platforms and where != "Cinema"
+    if needs_rating_fallback or needs_platform_fallback:
         reel = ratings.fetch("ReelDB", imdb_id)
 
     record = {"tmdb_id": movie["id"], "imdb_id": imdb_id, "title": title,
@@ -270,25 +300,36 @@ def build_record(movie, stale, ratings, start, end, manual=False, kind="movie", 
     return record
 
 
-def caption(records, start, end):
-    lines = [f"OTT Radar India: {start:%d %b} to {end:%d %b %Y}"]
-    for section, heading in (("now", "THIS WEEK"), ("soon", "COMING SOON")):
+def caption(records, current_start, current_end, upcoming_start, upcoming_end):
+    lines = ["🎬 OTT RADAR INDIA", "India's cinema and streaming picks"]
+    sections = (
+        ("now", "OUT THIS WEEK", current_start, current_end),
+        ("soon", "COMING NEXT 7 DAYS", upcoming_start, upcoming_end),
+    )
+    for section, heading, start, end in sections:
         ready = [r for r in records if r["section"] == section and not r["review"]]
         if not ready:
             continue
-        lines += ["", heading]
+        lines += ["", f"{heading} · {start:%d %b}–{end:%d %b %Y}"]
         for r in ready:
-            place = "In cinemas" if r["where"] == "Cinema" else ", ".join(r["platforms"]) or "Platform TBA"
-            parts = [f"{r['title']} ({r['type']})", place]
+            place = ("In cinemas" if r["where"] == "Cinema"
+                     else ", ".join(r["platforms"]) or "OTT platform TBA")
+            parts = [r["title"]]
+            if r.get("language"):
+                parts.append(language_name(r["language"]))
+            parts.append(place)
             if r["release_date"]:
                 parts.append(f"{dt.date.fromisoformat(r['release_date']):%d %b}")
             if r["imdb"] is not None:
                 parts.append(f"IMDb {r['imdb']:.1f}")
             line = "• " + " | ".join(parts)
-            if len("\n".join(lines + [line])) > 1800:  # Instagram caption limit is 2,200
+            if len("\n".join(lines + [line])) > 1750:
                 break
             lines.append(line)
-    lines += ["", "Data: TMDB, JustWatch, OMDb.",
+    lines += ["", "Save this list and share it with a movie fan.",
+              "Follow @createwithrp1 for weekly release updates.",
+              "#IndianCinema #OTTReleases #MovieUpdates #NewReleases",
+              "", "Availability: TMDB / JustWatch. Ratings: OMDb.",
               "This product uses the TMDB API but is not endorsed or certified by TMDB."]
     return "\n".join(lines)
 
@@ -298,12 +339,9 @@ def run(args, env):
         sys.exit("Set TMDB_TOKEN first.")
     tmdb = Tmdb(env["TMDB_TOKEN"])
     ratings = Ratings(env.get("OMDB_KEY"), env.get("REELDB_KEY"))
-    start, end = week_of(args.date or dt.datetime.now(IST).date())
-    today = dt.datetime.now(IST).date()
-    # this week only: released up to today, coming soon after today
-    windows = [w for w in ((False, start, min(end, today)),
-                           (True, max(start, today + dt.timedelta(days=1)), end))
-               if w[1] <= w[2]]
+    reference_day = args.date or dt.datetime.now(IST).date()
+    windows = [window for window in release_windows(reference_day)
+               if window[1] <= window[2]]
     records, failures = [], 0
     for upcoming, first, last in windows:
         for kind in ("movie", "tv"):
@@ -320,7 +358,8 @@ def run(args, env):
                     print(f"warning: skipped TMDB id {item_id}: {e}", file=sys.stderr)
                     continue
                 records.append(build_record(item, stale, ratings, first, last,
-                                            item_id not in found, kind, upcoming))
+                                            item_id not in found, kind, upcoming,
+                                            today=reference_day))
     if failures == 2 * len(windows) and not records:
         sys.exit("TMDB unavailable. Nothing written.")
 
@@ -338,7 +377,11 @@ def run(args, env):
             writer.writerow({**r, "platforms": ", ".join(r["platforms"]),
                              "genres": ", ".join(r["genres"]),
                              "cast": ", ".join(r["cast"])})
-    (out / "caption.txt").write_text(caption(records, start, end), "utf-8")
+    current_start, current_end = windows[0][1], windows[0][2]
+    upcoming_start, upcoming_end = windows[1][1], windows[1][2]
+    (out / "caption.txt").write_text(
+        caption(records, current_start, current_end, upcoming_start, upcoming_end), "utf-8"
+    )
     for source, why in ratings.disabled.items():
         print(f"warning: {source} stopped: {why}", file=sys.stderr)
     for r in records:
