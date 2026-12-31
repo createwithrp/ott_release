@@ -60,6 +60,11 @@ already released titles separate from releases in the next seven days.
 
 ## GitHub Actions publishing
 
+`FilmiDrop` is scheduled to publish every Thursday at **5:30 PM IST**
+(12:00 UTC), starting January 7, 2027. Scheduled runs publish automatically;
+manual runs still offer `check`, `preview`, and `publish`. Use `preview` to
+inspect a carousel without posting.
+
 In repository **Settings → Secrets and variables → Actions**, set:
 
 - `IG_TOKEN`: a currently valid token for the selected Instagram API login.
@@ -69,7 +74,8 @@ In repository **Settings → Secrets and variables → Actions**, set:
 Run **Actions → FilmiDrop → Run workflow** with `preview` first; choose `publish`
 only when the generated carousel is correct. The publish action creates a real
 Instagram post. Graph Explorer user tokens can expire, so refresh the secret
-when the token check fails.
+when the token check fails. Scheduled publishing will fail if `IG_TOKEN` expires
+or no longer has the required permissions.
 
 ## Fallbacks
 

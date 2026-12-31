@@ -1,6 +1,8 @@
 name: FilmiDrop
 
 on:
+  schedule:
+    - cron: "0 12 * * 4" # Thursday 17:30 India time
   workflow_dispatch:
     inputs:
       action:
@@ -29,17 +31,32 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Gate first scheduled publish
+        id: schedule_gate
+        if: github.event_name == 'schedule'
+        env:
+          FIRST_SCHEDULE_DATE: "2027-01-07"
+        run: |
+          if [[ "$(date -u +%F)" < "$FIRST_SCHEDULE_DATE" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping scheduled publish until $FIRST_SCHEDULE_DATE."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v6
+        if: steps.schedule_gate.outputs.enabled != 'false'
         with:
           python-version: "3.11"
 
       - name: Install dependencies
+        if: steps.schedule_gate.outputs.enabled != 'false'
         run: |
           python -m pip install --upgrade pip
           python -m pip install pillow
 
       - name: Check Instagram token
-        if: inputs.action == 'check' || inputs.action == 'preview' || inputs.action == 'publish'
+        if: steps.schedule_gate.outputs.enabled != 'false' && (github.event_name == 'schedule' || inputs.action == 'check' || inputs.action == 'preview' || inputs.action == 'publish')
         env:
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
         run: |
@@ -62,14 +79,14 @@ jobs:
           fi
 
       - name: Generate and preview slides
-        if: inputs.action == 'preview' || inputs.action == 'publish'
+        if: steps.schedule_gate.outputs.enabled != 'false' && (github.event_name == 'schedule' || inputs.action == 'preview' || inputs.action == 'publish')
         run: |
           test -n "$TMDB_TOKEN" || { echo "::error::TMDB_TOKEN secret is missing"; exit 1; }
           python ott_radar.py run
           python poster.py
 
       - name: Upload preview artifacts
-        if: inputs.action == 'preview' || inputs.action == 'publish'
+        if: steps.schedule_gate.outputs.enabled != 'false' && (github.event_name == 'schedule' || inputs.action == 'preview' || inputs.action == 'publish')
         uses: actions/upload-artifact@v4
         with:
           name: filmidrop-preview
@@ -80,7 +97,7 @@ jobs:
             output/releases.csv
 
       - name: Publish slides for Instagram
-        if: inputs.action == 'publish'
+        if: steps.schedule_gate.outputs.enabled != 'false' && (github.event_name == 'schedule' || inputs.action == 'publish')
         id: publish_slides
         run: |
           if ! compgen -G "output/slides/slide_*.jpg" > /dev/null; then
@@ -100,7 +117,7 @@ jobs:
           echo "IMAGE_BASE_URL=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${asset_sha}/output/slides" >> "$GITHUB_ENV"
 
       - name: Publish to Instagram
-        if: inputs.action == 'publish'
+        if: steps.schedule_gate.outputs.enabled != 'false' && (github.event_name == 'schedule' || inputs.action == 'publish')
         run: |
           test -n "$IG_USER_ID" || { echo "::error::IG_USER_ID secret is missing"; exit 1; }
           if [ -z "$IG_TOKEN" ]; then
